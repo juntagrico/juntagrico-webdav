@@ -6,60 +6,75 @@ on:
   pull_request:
     branches: [ main, 'releases/**' ]
 
+permissions:
+  contents: read
+
 jobs:
+  lint:
+    name: Ruff lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Ruff check
+        uses: astral-sh/ruff-action@v4.1.0
+        with:
+          args: check --preview
+
+  check-dependencies:
+    name: Dependency Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: pip install --upgrade -r requirements.txt
+      - name: Run deptry
+        run: deptry . --github-output
+
   tests:
-    name: Tests
+    name: Tests (${{ matrix.python-version }})
     runs-on: ubuntu-latest
     env:
       DJANGO_SETTINGS_MODULE: testsettings
       PYTHONPATH: .
       COVERAGE_FILE: coverage
     strategy:
+      fail-fast: false
       matrix:
-        include:
-          - python-version: '3.10'
-          - python-version: '3.11'
-          - python-version: '3.12'
-          - python-version: '3.13'
-          - python-version: '3.14'
-
-    services:
-      webdav:
-        image: bytemark/webdav
-        ports:
-          - 8080:80
-        env:
-          AUTH_TYPE: Basic
-          USERNAME: user
-          PASSWORD: password
-          LOCATION: /webdav
+        # python 3.10 installs juntagrico 2.0, newer versions the latest juntagrico 2.x
+        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python-version }}
     - name: install dependencies
-      run: |
-        pip install --upgrade -r requirements.txt
-    - name: ruff
-      run: |
-        ruff check --preview juntagrico_webdav
-    - name: Prepare WebDAV test resources
-      run: |        
-        # Create a test folder
-        curl -u "user:password" -X MKCOL http://localhost:8080/webdav/
-        # Upload a test file
-        echo "test content" > test.txt
-        curl -u "user:password" -T test.txt http://localhost:8080/webdav/
+      run: pip install --upgrade -r requirements.txt
+    - name: check migrations
+      run: python -m django makemigrations --check --dry-run juntagrico_webdav
     - name: run tests
+      # the webdav server is mocked, tests do not need network access
       run: |
-        python -m django makemigrations --noinput
+        echo "::remove-matcher owner=python::"
         coverage run -m manage test
     - run: coverage lcov -o coverage.lcov
       if: ${{ matrix.python-version  == '3.11' }}
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@v7
       if: ${{ matrix.python-version  == '3.11' }}
       with:
         name: coverage
@@ -73,8 +88,10 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
         with:
           path: coverage
           merge-multiple: true

@@ -50,7 +50,7 @@ MIDDLEWARE = (
 )
 
 
-EMAIL_BACKEND = 'juntagrico.backends.email.ConsoleEmailBackend'
+EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
 
 EMAIL_HOST = os.environ.get('JUNTAGRICO_EMAIL_HOST')
 EMAIL_HOST_USER = os.environ.get('JUNTAGRICO_EMAIL_USER')
@@ -134,3 +134,7 @@ IMPERSONATE = {
 }
 
 ENABLE_SHARES = True
+
+CRISPY_ALLOWED_TEMPLATE_PACKS = 'bootstrap4'
+CRISPY_TEMPLATE_PACK = 'bootstrap4'
+TIME_ZONE = 'Europe/Zurich'
