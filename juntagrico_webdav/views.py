@@ -100,7 +100,9 @@ def get_item(request, id, file):
 
     content_type = file_response.headers.get('Content-Type') or 'application/octet-stream'
     response = StreamingHttpResponse(client.iter_content(file_response), content_type=content_type)
-    if 'Content-Length' in file_response.headers:
+    # requests decompresses gzip etc. while streaming, then the length of the server does not match
+    content_encoding = file_response.headers.get('Content-Encoding', 'identity').strip().lower()
+    if 'Content-Length' in file_response.headers and content_encoding == 'identity':
         response['Content-Length'] = file_response.headers['Content-Length']
     mime_type = content_type.split(';')[0].strip().lower()
     response['Content-Disposition'] = content_disposition_header(

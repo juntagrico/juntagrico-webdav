@@ -114,6 +114,11 @@ then run
   Entries returned by the server outside of the requested folder are ignored.
 * The permissions of the configured folder apply to all of its subfolders and files.
 * TLS certificates are always verified.
+* Redirects of the WebDAV server are not followed (they are shown as error), so requests can not be
+  diverted to other hosts, e.g. services in your internal network.
+* Responses of the WebDAV server are parsed with [defusedxml](https://pypi.org/project/defusedxml/):
+  documents with a DTD are rejected, so there is no entity expansion ("billion laughs") and no external entities.
+* Folder listings larger than `JUNTAGRICO_WEBDAV_MAX_LISTING_SIZE` bytes (default: 10 MB) are rejected.
 * Errors of the WebDAV server (unreachable, timeout, 401/403, 404, 5xx, invalid response) are shown to the user
   as short message. Neither the messages nor the logs (logger `juntagrico_webdav.client`) contain the server
   URL or credentials.

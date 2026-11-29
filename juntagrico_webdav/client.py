@@ -15,9 +15,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote, unquote, urlsplit
-from xml.etree import ElementTree as ET
 
 import requests
+from defusedxml import DefusedXmlException
+from defusedxml.ElementTree import ParseError
+from defusedxml.ElementTree import fromstring as parse_xml
 from django.conf import settings
 from django.core.cache import cache
 from django.utils.translation import gettext as _
@@ -28,6 +30,8 @@ DEFAULT_TIMEOUT = (5, 30)
 DEFAULT_CACHE_TIMEOUT = 300  # seconds
 CACHE_PREFIX = 'juntagrico_webdav'
 CHUNK_SIZE = 64 * 1024
+# maximum size of a PROPFIND response. Protects against memory exhaustion by huge or endless responses
+DEFAULT_MAX_LISTING_SIZE = 10 * 1024 * 1024
 # maximum number of times a path segment is url-decoded while looking for hidden traversal sequences
 MAX_UNQUOTE_ROUNDS = 5
 
@@ -165,10 +169,16 @@ class WebdavClient:
             url += '/'
         return url
 
+    @property
+    def max_listing_size(self):
+        return getattr(settings, 'JUNTAGRICO_WEBDAV_MAX_LISTING_SIZE', DEFAULT_MAX_LISTING_SIZE)
+
     def _request(self, method, url, **kwargs):
         try:
+            # redirects are not followed: they could lead outside of the configured folder or server,
+            # e.g. to services in the internal network, whose responses would then be shown to members
             response = self.session.request(
-                method, url, timeout=self.timeout, verify=True, **kwargs
+                method, url, timeout=self.timeout, verify=True, allow_redirects=False, **kwargs
             )
         except requests.Timeout as e:
             # never log the exception message or URL: it may contain credentials
@@ -218,10 +228,14 @@ class WebdavClient:
             'PROPFIND', url,
             headers={'Depth': '1', 'Content-Type': 'application/xml; charset=utf-8', 'Accept': '*/*'},
             data=PROPFIND_BODY.encode(),
+            stream=True,
         )
+        content = self._read_limited(response, self.max_listing_size)
         try:
-            tree = ET.fromstring(response.content)
-        except ET.ParseError:
+            # defusedxml: no DTDs, so no entity expansion ("billion laughs") and no external entities
+            tree = parse_xml(content, forbid_dtd=True)
+        except (ParseError, DefusedXmlException):
+            logger.warning('WebDAV server %s: invalid PROPFIND response', self.server.pk)
             raise WebdavError(_('WebDAV server hat eine ungültige Antwort zurückgegeben.')) from None
 
         folder_path = unquote(urlsplit(url).path).rstrip('/')
@@ -257,6 +271,21 @@ class WebdavClient:
             # the requested path is a file, or the server did not report the folder itself
             raise WebdavNotFound()
         return self.sort(entries)
+
+    def _read_limited(self, response, limit):
+        content = bytearray()
+        try:
+            for chunk in response.iter_content(CHUNK_SIZE):
+                content += chunk
+                if len(content) > limit:
+                    logger.warning('WebDAV server %s: response exceeds %s bytes', self.server.pk, limit)
+                    raise WebdavError(_('Die Antwort des WebDAV-Servers ist zu gross.'))
+        except requests.RequestException as e:
+            logger.warning('WebDAV server %s: reading response failed (%s)', self.server.pk, type(e).__name__)
+            raise WebdavError(_('Der WebDAV-Server ist nicht erreichbar.')) from None
+        finally:
+            response.close()
+        return bytes(content)
 
     def sort(self, entries):
         if self.server.sorted_by_name or any(e.modified is None for e in entries):

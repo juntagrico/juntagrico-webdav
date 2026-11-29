@@ -1,4 +1,4 @@
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
@@ -18,11 +18,14 @@ def validate_server_url(value):
 
 
 def validate_folder_path(value):
-    segments = [s for s in unquote(value).split('/') if s]
-    if any(s in ('.', '..') or '\\' in s for s in segments):
-        raise ValidationError(_('Der Pfad darf keine Segmente "." oder ".." enthalten.'))
+    from juntagrico_webdav.client import InvalidPath, clean_subpath
     if '?' in value or '#' in value:
         raise ValidationError(_('Der Pfad darf keine Parameter (?) oder Anker (#) enthalten.'))
+    try:
+        clean_subpath(value.strip().strip('/'))
+    except InvalidPath:
+        raise ValidationError(_('Der Pfad darf keine Segmente "." oder "..", keine doppelten "/" '
+                                'und keine Steuerzeichen enthalten.')) from None
 
 
 class WebdavServer(models.Model):

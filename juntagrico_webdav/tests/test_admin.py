@@ -61,6 +61,9 @@ class AdminTests(JuntagricoWebdavTestCase):
             ('url', 'https://example.org/dav?x=1'),
             ('path', '../other'),
             ('path', 'docs/%2e%2e/other'),
+            ('path', 'docs/%252e%252e/other'),
+            ('path', 'docs//other'),
+            ('path', 'docs\\other'),
             ('path', 'docs#x'),
         ]:
             with self.subTest(field=field, value=value):
